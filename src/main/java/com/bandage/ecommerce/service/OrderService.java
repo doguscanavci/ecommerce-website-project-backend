@@ -6,17 +6,25 @@ import com.bandage.ecommerce.entity.*;
 import com.bandage.ecommerce.exception.ApiException;
 import com.bandage.ecommerce.repository.*;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderService {
+
+    // Same shipping rule as the frontend's CreateOrderPage.
+    private static final BigDecimal SHIPPING_COST = new BigDecimal("29.99");
+    private static final BigDecimal FREE_SHIPPING_THRESHOLD = new BigDecimal("150");
 
     private final OrderRepository orderRepository;
     private final AddressRepository addressRepository;
@@ -53,10 +61,10 @@ public class OrderService {
                 .cardName(request.getCard_name())
                 .cardExpireMonth(request.getCard_expire_month())
                 .cardExpireYear(request.getCard_expire_year())
-                .price(request.getPrice())
                 .build();
 
         List<OrderItem> items = new ArrayList<>();
+        BigDecimal subtotal = BigDecimal.ZERO;
 
         for (CreateOrderRequest.OrderProductItem item : request.getProducts()) {
             Product product = productRepository.findById(item.getProduct_id())
@@ -66,7 +74,7 @@ public class OrderService {
             if (product.getStock() < item.getCount()) {
                 throw new ApiException(
                         "\"" + product.getName() + "\" için yeterli stok yok (mevcut: " + product.getStock() + ")",
-                        HttpStatus.BAD_REQUEST);
+                        HttpStatus.CONFLICT);
             }
 
             // Decrement stock and bump sell count
@@ -83,8 +91,18 @@ public class OrderService {
                     .build();
 
             items.add(orderItem);
+            subtotal = subtotal.add(product.getPrice().multiply(BigDecimal.valueOf(item.getCount())));
         }
 
+        BigDecimal total = (subtotal.compareTo(FREE_SHIPPING_THRESHOLD) >= 0 ? subtotal : subtotal.add(SHIPPING_COST))
+                .setScale(2, RoundingMode.HALF_UP);
+
+        if (request.getPrice() != null && request.getPrice().compareTo(total) != 0) {
+            log.warn("Client-sent order price differs from server total (userId={}, clientPrice={}, serverTotal={})",
+                    userId, request.getPrice(), total);
+        }
+
+        order.setPrice(total);
         order.setItems(items);
 
         Order saved = orderRepository.save(order);

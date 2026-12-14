@@ -1,6 +1,7 @@
 package com.bandage.ecommerce.dto.request;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Getter;
@@ -31,8 +32,7 @@ public class CreateOrderRequest {
     @NotNull(message = "card_ccv is required")
     private Integer card_ccv;
 
-    @NotNull(message = "price is required")
-    private BigDecimal price;
+    private BigDecimal price; // ignored: the server calculates the total
 
     @NotEmpty(message = "products list cannot be empty")
     @Valid
@@ -41,9 +41,10 @@ public class CreateOrderRequest {
     @Getter
     @Setter
     public static class OrderProductItem {
-        @NotNull
+        @NotNull(message = "product_id is required")
         private Long product_id;
         @NotNull
+        @Min(value = 1, message = "count must be at least 1")
         private Integer count;
         private String detail;
     }
