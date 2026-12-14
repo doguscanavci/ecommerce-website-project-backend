@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -53,7 +54,10 @@ public class Product {
     @JoinColumn(name = "store_id")
     private Store store;
 
+    // Her ürün için ayrı sorgu atmak yerine (N+1), görselleri 50'şerli gruplar halinde
+    // "where product_id in (...)" ile tek sorguda yükler. Sayfalama veritabanında kalır.
     @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    @BatchSize(size = 50)
     @Builder.Default
     private List<ProductImage> images = new ArrayList<>();
 }
