@@ -33,5 +33,22 @@ services:
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS}
       SPRING_JPA_SHOW_SQL: "false"
 
+  frontend:
+    build:
+      # GitHub URL'i: repoyu klonlayan herkes klasör düzeninden bağımsız
+      # `docker compose up --build` ile çalıştırabilsin. Frontend'i yerelde
+      # değiştirip denemek için geçici olarak yerel klasör yoluna çevrilebilir.
+      context: https://github.com/doguscanavci/ecommerce-website-project-frontend.git#main
+      args:
+        # Vite değişkenleri build sırasında JS'e gömülür ve adres tarayıcıda
+        # çözülür (konteyner içinde değil); bu yüzden `backend:8080` değil,
+        # host'un 8080 portu kullanılır.
+        VITE_API_BASE_URL: http://localhost:8080
+    # 3000: backend'in CORS listesinde (APP_CORS_ALLOWED_ORIGINS) http://localhost:3000 zaten var.
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
 volumes:
   pgdata:
