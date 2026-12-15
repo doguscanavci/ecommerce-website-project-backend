@@ -6,7 +6,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 @AllArgsConstructor
 public class OrderResponse {
     private Long id;
-    private LocalDateTime order_date;
+    private Instant order_date;
     private String card_no; // masked-friendly: full digits, frontend masks it with maskCardNo()
     private String card_name;
     private Integer card_expire_month;
