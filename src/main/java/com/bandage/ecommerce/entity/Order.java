@@ -8,7 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,7 +34,7 @@ public class Order {
     private Address address;
 
     @Column(name = "order_date", nullable = false)
-    private LocalDateTime orderDate;
+    private Instant orderDate;
 
     // Snapshot of card info at time of purchase (not a live FK — card may be deleted later)
     @Column(name = "card_no", nullable = false)
@@ -59,7 +59,7 @@ public class Order {
     @PrePersist
     protected void onCreate() {
         if (this.orderDate == null) {
-            this.orderDate = LocalDateTime.now();
+            this.orderDate = Instant.now();
         }
     }
 }
