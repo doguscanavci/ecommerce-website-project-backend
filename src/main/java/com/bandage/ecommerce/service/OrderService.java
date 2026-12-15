@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -28,6 +30,7 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final AddressRepository addressRepository;
+    private final CreditCardRepository creditCardRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
 
@@ -49,18 +52,27 @@ public class OrderService {
             throw new ApiException("Bu adres size ait değil", HttpStatus.FORBIDDEN);
         }
 
-        // Note: card_ccv is intentionally validated (present & well-formed) but never persisted.
-        if (String.valueOf(request.getCard_ccv()).length() < 3) {
-            throw new ApiException("Geçersiz CVV", HttpStatus.BAD_REQUEST);
+        CreditCard card = creditCardRepository.findById(request.getCard_id())
+                .orElseThrow(() -> new ApiException("Kart bulunamadı", HttpStatus.NOT_FOUND));
+
+        if (!card.getUser().getId().equals(userId)) {
+            throw new ApiException("Bu kart size ait değil", HttpStatus.FORBIDDEN);
         }
 
+        // card_ccv is validated by CreateOrderRequest (@Pattern) and is never persisted or logged.
+        if (YearMonth.of(card.getExpireYear(), card.getExpireMonth())
+                .isBefore(YearMonth.now(ZoneOffset.UTC))) {
+            throw new ApiException("Kartın son kullanma tarihi geçmiş", HttpStatus.BAD_REQUEST);
+        }
+
+        // Snapshot of the saved card's stored values at time of purchase.
         Order order = Order.builder()
                 .user(user)
                 .address(address)
-                .cardNo(String.valueOf(request.getCard_no()))
-                .cardName(request.getCard_name())
-                .cardExpireMonth(request.getCard_expire_month())
-                .cardExpireYear(request.getCard_expire_year())
+                .cardLast4(card.getCardLast4())
+                .cardName(card.getNameOnCard())
+                .cardExpireMonth(card.getExpireMonth())
+                .cardExpireYear(card.getExpireYear())
                 .build();
 
         List<OrderItem> items = new ArrayList<>();
