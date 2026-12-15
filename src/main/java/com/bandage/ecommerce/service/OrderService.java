@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -49,15 +51,18 @@ public class OrderService {
             throw new ApiException("Bu adres size ait değil", HttpStatus.FORBIDDEN);
         }
 
-        // Note: card_ccv is intentionally validated (present & well-formed) but never persisted.
-        if (String.valueOf(request.getCard_ccv()).length() < 3) {
-            throw new ApiException("Geçersiz CVV", HttpStatus.BAD_REQUEST);
+        // card_ccv is validated by CreateOrderRequest (@Pattern) and is never persisted or logged.
+        if (YearMonth.of(request.getCard_expire_year(), request.getCard_expire_month())
+                .isBefore(YearMonth.now(ZoneOffset.UTC))) {
+            throw new ApiException("Kartın son kullanma tarihi geçmiş", HttpStatus.BAD_REQUEST);
         }
 
+        // Only the last 4 digits of the card number are stored.
+        String cardNo = request.getCard_no();
         Order order = Order.builder()
                 .user(user)
                 .address(address)
-                .cardNo(String.valueOf(request.getCard_no()))
+                .cardLast4(cardNo.substring(cardNo.length() - 4))
                 .cardName(request.getCard_name())
                 .cardExpireMonth(request.getCard_expire_month())
                 .cardExpireYear(request.getCard_expire_year())

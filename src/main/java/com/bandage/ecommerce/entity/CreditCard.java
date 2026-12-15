@@ -20,8 +20,9 @@ public class CreditCard {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "card_no", nullable = false, length = 16)
-    private String cardNo;
+    // Only the last 4 digits are stored; the full number is never persisted.
+    @Column(name = "card_last4", nullable = false, length = 4)
+    private String cardLast4;
 
     @Column(name = "expire_month", nullable = false)
     private Integer expireMonth;

@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 /**
  * Matches PreviousOrdersPage.jsx field usage:
  * order.id, order.order_date, order.products[], order.price,
- * order.card_no, order.card_name, order.card_expire_month, order.card_expire_year
+ * order.card_last4, order.card_name, order.card_expire_month, order.card_expire_year
  */
 @Getter
 @Setter
@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 public class OrderResponse {
     private Long id;
     private Instant order_date;
-    private String card_no; // masked-friendly: full digits, frontend masks it with maskCardNo()
+    private String card_last4; // only the last 4 digits are stored
     private String card_name;
     private Integer card_expire_month;
     private Integer card_expire_year;
@@ -36,7 +36,7 @@ public class OrderResponse {
         return new OrderResponse(
                 order.getId(),
                 order.getOrderDate(),
-                order.getCardNo(),
+                order.getCardLast4(),
                 order.getCardName(),
                 order.getCardExpireMonth(),
                 order.getCardExpireYear(),

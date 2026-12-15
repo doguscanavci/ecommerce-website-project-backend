@@ -37,8 +37,9 @@ public class Order {
     private Instant orderDate;
 
     // Snapshot of card info at time of purchase (not a live FK — card may be deleted later)
-    @Column(name = "card_no", nullable = false)
-    private String cardNo;
+    // Only the last 4 digits are stored; the full number is never persisted.
+    @Column(name = "card_last4", nullable = false, length = 4)
+    private String cardLast4;
 
     @Column(name = "card_name", nullable = false)
     private String cardName;

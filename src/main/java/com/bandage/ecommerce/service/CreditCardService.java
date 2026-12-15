@@ -12,6 +12,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -30,10 +32,15 @@ public class CreditCardService {
 
     @Transactional
     public CreditCardResponse createCard(Long userId, CreditCardRequest request) {
+        if (request.getCard_no() == null || request.getCard_no().isBlank()) {
+            throw new ApiException("Kart numarası zorunludur", HttpStatus.BAD_REQUEST);
+        }
+        validateNotExpired(request.getExpire_month(), request.getExpire_year());
+
         User user = userRepository.getReferenceById(userId);
 
         CreditCard card = CreditCard.builder()
-                .cardNo(request.getCard_no())
+                .cardLast4(lastFour(request.getCard_no()))
                 .expireMonth(request.getExpire_month())
                 .expireYear(request.getExpire_year())
                 .nameOnCard(request.getName_on_card())
@@ -56,7 +63,12 @@ public class CreditCardService {
             throw new ApiException("Bu kart size ait değil", HttpStatus.FORBIDDEN);
         }
 
-        card.setCardNo(request.getCard_no());
+        validateNotExpired(request.getExpire_month(), request.getExpire_year());
+
+        // No new number sent: keep the stored last 4 digits.
+        if (request.getCard_no() != null && !request.getCard_no().isBlank()) {
+            card.setCardLast4(lastFour(request.getCard_no()));
+        }
         card.setExpireMonth(request.getExpire_month());
         card.setExpireYear(request.getExpire_year());
         card.setNameOnCard(request.getName_on_card());
@@ -70,5 +82,15 @@ public class CreditCardService {
             throw new ApiException("Kart bulunamadı veya size ait değil", HttpStatus.NOT_FOUND);
         }
         creditCardRepository.deleteById(cardId);
+    }
+
+    private static String lastFour(String cardNo) {
+        return cardNo.substring(cardNo.length() - 4);
+    }
+
+    private static void validateNotExpired(int month, int year) {
+        if (YearMonth.of(year, month).isBefore(YearMonth.now(ZoneOffset.UTC))) {
+            throw new ApiException("Kartın son kullanma tarihi geçmiş", HttpStatus.BAD_REQUEST);
+        }
     }
 }
