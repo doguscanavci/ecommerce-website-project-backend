@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
@@ -22,6 +23,7 @@ import java.util.Map;
 @Component
 @RequiredArgsConstructor
 @Order(2)
+@ConditionalOnProperty(name = "app.seed.products", havingValue = "true", matchIfMissing = true)
 public class ProductSeeder implements CommandLineRunner {
 
     private final CategoryRepository categoryRepository;
