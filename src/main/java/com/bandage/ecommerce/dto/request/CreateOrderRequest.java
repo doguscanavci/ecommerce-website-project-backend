@@ -1,7 +1,6 @@
 package com.bandage.ecommerce.dto.request;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -20,23 +19,9 @@ public class CreateOrderRequest {
     @NotNull(message = "address_id is required")
     private Long address_id;
 
-    // Full number is required for payment, but only its last 4 digits are stored.
-    @NotBlank(message = "card_no is required")
-    @Pattern(regexp = "^\\d{16}$", message = "card_no must be exactly 16 digits")
-    private String card_no;
-
-    @NotBlank(message = "card_name is required")
-    private String card_name;
-
-    @NotNull(message = "card_expire_month is required")
-    @Min(value = 1, message = "card_expire_month must be between 1 and 12")
-    @Max(value = 12, message = "card_expire_month must be between 1 and 12")
-    private Integer card_expire_month;
-
-    @NotNull(message = "card_expire_year is required")
-    @Min(value = 2000, message = "card_expire_year must be between 2000 and 2100")
-    @Max(value = 2100, message = "card_expire_year must be between 2000 and 2100")
-    private Integer card_expire_year;
+    // Saved card: its stored last 4 digits, name and expiry are copied to the order.
+    @NotNull(message = "card_id is required")
+    private Long card_id;
 
     // Validated only; never persisted or logged.
     @NotBlank(message = "card_ccv is required")

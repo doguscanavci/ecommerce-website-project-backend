@@ -30,6 +30,7 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final AddressRepository addressRepository;
+    private final CreditCardRepository creditCardRepository;
     private final ProductRepository productRepository;
     private final UserRepository userRepository;
 
@@ -51,21 +52,27 @@ public class OrderService {
             throw new ApiException("Bu adres size ait değil", HttpStatus.FORBIDDEN);
         }
 
+        CreditCard card = creditCardRepository.findById(request.getCard_id())
+                .orElseThrow(() -> new ApiException("Kart bulunamadı", HttpStatus.NOT_FOUND));
+
+        if (!card.getUser().getId().equals(userId)) {
+            throw new ApiException("Bu kart size ait değil", HttpStatus.FORBIDDEN);
+        }
+
         // card_ccv is validated by CreateOrderRequest (@Pattern) and is never persisted or logged.
-        if (YearMonth.of(request.getCard_expire_year(), request.getCard_expire_month())
+        if (YearMonth.of(card.getExpireYear(), card.getExpireMonth())
                 .isBefore(YearMonth.now(ZoneOffset.UTC))) {
             throw new ApiException("Kartın son kullanma tarihi geçmiş", HttpStatus.BAD_REQUEST);
         }
 
-        // Only the last 4 digits of the card number are stored.
-        String cardNo = request.getCard_no();
+        // Snapshot of the saved card's stored values at time of purchase.
         Order order = Order.builder()
                 .user(user)
                 .address(address)
-                .cardLast4(cardNo.substring(cardNo.length() - 4))
-                .cardName(request.getCard_name())
-                .cardExpireMonth(request.getCard_expire_month())
-                .cardExpireYear(request.getCard_expire_year())
+                .cardLast4(card.getCardLast4())
+                .cardName(card.getNameOnCard())
+                .cardExpireMonth(card.getExpireMonth())
+                .cardExpireYear(card.getExpireYear())
                 .build();
 
         List<OrderItem> items = new ArrayList<>();
