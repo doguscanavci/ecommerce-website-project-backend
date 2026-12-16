@@ -17,6 +17,8 @@ import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -75,13 +77,23 @@ public class OrderService {
                 .cardExpireYear(card.getExpireYear())
                 .build();
 
+        // Lock all ordered products (in id order) last, so the lock is held only for the stock update below.
+        // Concurrent orders for the same product then wait here and see the stock left by the previous one.
+        List<Long> productIds = request.getProducts().stream()
+                .map(CreateOrderRequest.OrderProductItem::getProduct_id)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Long, Product> lockedProducts = productRepository.findAllByIdForUpdate(productIds).stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+
         List<OrderItem> items = new ArrayList<>();
         BigDecimal subtotal = BigDecimal.ZERO;
 
         for (CreateOrderRequest.OrderProductItem item : request.getProducts()) {
-            Product product = productRepository.findById(item.getProduct_id())
-                    .orElseThrow(() -> new ApiException(
-                            "Ürün bulunamadı: " + item.getProduct_id(), HttpStatus.NOT_FOUND));
+            Product product = lockedProducts.get(item.getProduct_id());
+            if (product == null) {
+                throw new ApiException("Ürün bulunamadı: " + item.getProduct_id(), HttpStatus.NOT_FOUND);
+            }
 
             if (product.getStock() < item.getCount()) {
                 throw new ApiException(
