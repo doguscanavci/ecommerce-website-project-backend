@@ -53,12 +53,10 @@ public class AddressService {
             throw new ApiException("Güncelleme için id zorunludur", HttpStatus.BAD_REQUEST);
         }
 
+        // Same 404 as deleteAddress for a missing address and for another user's address, so address ids cannot be probed.
         Address address = addressRepository.findById(request.getId())
-                .orElseThrow(() -> new ApiException("Adres bulunamadı", HttpStatus.NOT_FOUND));
-
-        if (!address.getUser().getId().equals(userId)) {
-            throw new ApiException("Bu adres size ait değil", HttpStatus.FORBIDDEN);
-        }
+                .filter(a -> a.getUser().getId().equals(userId))
+                .orElseThrow(() -> new ApiException("Adres bulunamadı veya size ait değil", HttpStatus.NOT_FOUND));
 
         address.setTitle(request.getTitle());
         address.setName(request.getName());

@@ -24,6 +24,7 @@ import java.util.Optional;
 import static com.bandage.ecommerce.support.TestFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
@@ -141,13 +142,13 @@ class CreditCardServiceTest {
     }
 
     @Test
-    void updateOfAnotherUsersCardReturns403() {
+    void updateOfAnotherUsersCardReturns404() {
         when(creditCardRepository.findById(CARD_ID)).thenReturn(Optional.of(card(CARD_ID, user(2L))));
 
         assertThatThrownBy(() -> creditCardService.updateCard(USER_ID, request(CARD_ID, null, validExpiry())))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("Bu kart size ait değil")
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
+                .hasMessage("Kart bulunamadı veya size ait değil")
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
 
         verify(creditCardRepository, never()).save(any());
     }
@@ -158,8 +159,24 @@ class CreditCardServiceTest {
 
         assertThatThrownBy(() -> creditCardService.updateCard(USER_ID, request(CARD_ID, null, validExpiry())))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("Kart bulunamadı")
+                .hasMessage("Kart bulunamadı veya size ait değil")
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    void updateCannotTellAnotherUsersCardFromAMissingOne() {
+        long otherUsersCardId = 21L;
+        long missingCardId = 22L;
+        when(creditCardRepository.findById(otherUsersCardId)).thenReturn(Optional.of(card(otherUsersCardId, user(2L))));
+        when(creditCardRepository.findById(missingCardId)).thenReturn(Optional.empty());
+
+        Throwable otherUsersCard = catchThrowable(() ->
+                creditCardService.updateCard(USER_ID, request(otherUsersCardId, null, validExpiry())));
+        Throwable missingCard = catchThrowable(() ->
+                creditCardService.updateCard(USER_ID, request(missingCardId, null, validExpiry())));
+
+        assertThat(otherUsersCard).hasMessage(missingCard.getMessage());
+        assertThat(statusOf(otherUsersCard)).isEqualTo(statusOf(missingCard));
     }
 
     @Test
