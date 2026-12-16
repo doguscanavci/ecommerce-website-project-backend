@@ -21,14 +21,25 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ProductService {
 
+    /** Largest page size a client can request; larger limits are silently capped. */
+    private static final int MAX_LIMIT = 100;
+
     private final ProductRepository productRepository;
+
+    /** Page size from the "limit" query param: 25 when missing, zero or negative; at most MAX_LIMIT. */
+    static int resolvePageSize(Integer limit) {
+        if (limit == null || limit <= 0) {
+            return 25;
+        }
+        return Math.min(limit, MAX_LIMIT);
+    }
 
     /**
      * Matches ShopPage.jsx / productActions.js query params:
      *   category  -> filter by category id
      *   filter    -> free-text search on product name
      *   sort      -> "price:asc" | "price:desc" | "rating:asc" | "rating:desc"
-     *   limit     -> page size (default 25)
+     *   limit     -> page size (default 25, at most 100)
      *   offset    -> zero-based row offset
      *
      * @Transactional(readOnly = true) keeps the Hibernate session open while
@@ -38,7 +49,7 @@ public class ProductService {
      */
     @Transactional(readOnly = true)
     public ProductListResponse getProducts(Long categoryId, String filterText, String sort, Integer limit, Integer offset) {
-        int pageSize = (limit != null && limit > 0) ? limit : 25;
+        int pageSize = resolvePageSize(limit);
         int pageOffset = (offset != null && offset >= 0) ? offset : 0;
         int pageNumber = pageOffset / pageSize;
 
