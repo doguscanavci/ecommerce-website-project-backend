@@ -31,6 +31,7 @@ import java.util.Optional;
 import static com.bandage.ecommerce.support.TestFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.never;
@@ -195,17 +196,33 @@ class OrderServiceTest {
     }
 
     @Test
-    void addressOfAnotherUserReturns403() {
+    void addressOfAnotherUserReturns404() {
         when(addressRepository.findById(ADDRESS_ID))
                 .thenReturn(Optional.of(address(ADDRESS_ID, user(OTHER_USER_ID))));
 
         assertThatThrownBy(() -> orderService.createOrder(USER_ID,
                 orderRequest(ADDRESS_ID, CARD_ID, line(100L, 1))))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("Bu adres size ait değil")
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
+                .hasMessage("Adres bulunamadı")
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
 
         verifyNoInteractions(creditCardRepository, productRepository, orderRepository);
+    }
+
+    @Test
+    void anotherUsersAddressCannotBeToldFromAMissingOne() {
+        long missingAddressId = 11L;
+        when(addressRepository.findById(ADDRESS_ID))
+                .thenReturn(Optional.of(address(ADDRESS_ID, user(OTHER_USER_ID))));
+        when(addressRepository.findById(missingAddressId)).thenReturn(Optional.empty());
+
+        Throwable otherUsersAddress = catchThrowable(() -> orderService.createOrder(USER_ID,
+                orderRequest(ADDRESS_ID, CARD_ID, line(100L, 1))));
+        Throwable missingAddress = catchThrowable(() -> orderService.createOrder(USER_ID,
+                orderRequest(missingAddressId, CARD_ID, line(100L, 1))));
+
+        assertThat(otherUsersAddress).hasMessage(missingAddress.getMessage());
+        assertThat(statusOf(otherUsersAddress)).isEqualTo(statusOf(missingAddress));
     }
 
     @Test
@@ -223,17 +240,33 @@ class OrderServiceTest {
     }
 
     @Test
-    void cardOfAnotherUserReturns403() {
+    void cardOfAnotherUserReturns404() {
         givenOwnAddress();
         givenCard(card(CARD_ID, user(OTHER_USER_ID)));
 
         assertThatThrownBy(() -> orderService.createOrder(USER_ID,
                 orderRequest(ADDRESS_ID, CARD_ID, line(100L, 1))))
                 .isInstanceOf(ApiException.class)
-                .hasMessage("Bu kart size ait değil")
-                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
+                .hasMessage("Kart bulunamadı")
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
 
         verifyNoInteractions(productRepository, orderRepository);
+    }
+
+    @Test
+    void anotherUsersCardCannotBeToldFromAMissingOne() {
+        long missingCardId = 21L;
+        givenOwnAddress();
+        givenCard(card(CARD_ID, user(OTHER_USER_ID)));
+        when(creditCardRepository.findById(missingCardId)).thenReturn(Optional.empty());
+
+        Throwable otherUsersCard = catchThrowable(() -> orderService.createOrder(USER_ID,
+                orderRequest(ADDRESS_ID, CARD_ID, line(100L, 1))));
+        Throwable missingCard = catchThrowable(() -> orderService.createOrder(USER_ID,
+                orderRequest(ADDRESS_ID, missingCardId, line(100L, 1))));
+
+        assertThat(otherUsersCard).hasMessage(missingCard.getMessage());
+        assertThat(statusOf(otherUsersCard)).isEqualTo(statusOf(missingCard));
     }
 
     @Test

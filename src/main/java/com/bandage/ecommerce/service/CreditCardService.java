@@ -56,12 +56,10 @@ public class CreditCardService {
             throw new ApiException("Güncelleme için id zorunludur", HttpStatus.BAD_REQUEST);
         }
 
+        // Same 404 as deleteCard for a missing card and for another user's card, so card ids cannot be probed.
         CreditCard card = creditCardRepository.findById(request.getId())
-                .orElseThrow(() -> new ApiException("Kart bulunamadı", HttpStatus.NOT_FOUND));
-
-        if (!card.getUser().getId().equals(userId)) {
-            throw new ApiException("Bu kart size ait değil", HttpStatus.FORBIDDEN);
-        }
+                .filter(c -> c.getUser().getId().equals(userId))
+                .orElseThrow(() -> new ApiException("Kart bulunamadı veya size ait değil", HttpStatus.NOT_FOUND));
 
         validateNotExpired(request.getExpire_month(), request.getExpire_year());
 

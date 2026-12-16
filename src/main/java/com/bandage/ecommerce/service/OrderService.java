@@ -47,19 +47,14 @@ public class OrderService {
     public OrderResponse createOrder(Long userId, CreateOrderRequest request) {
         User user = userRepository.getReferenceById(userId);
 
+        // A missing address/card and another user's one get the same 404, so their ids cannot be probed.
         Address address = addressRepository.findById(request.getAddress_id())
+                .filter(a -> a.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ApiException("Adres bulunamadı", HttpStatus.NOT_FOUND));
 
-        if (!address.getUser().getId().equals(userId)) {
-            throw new ApiException("Bu adres size ait değil", HttpStatus.FORBIDDEN);
-        }
-
         CreditCard card = creditCardRepository.findById(request.getCard_id())
+                .filter(c -> c.getUser().getId().equals(userId))
                 .orElseThrow(() -> new ApiException("Kart bulunamadı", HttpStatus.NOT_FOUND));
-
-        if (!card.getUser().getId().equals(userId)) {
-            throw new ApiException("Bu kart size ait değil", HttpStatus.FORBIDDEN);
-        }
 
         // card_ccv is validated by CreateOrderRequest (@Pattern) and is never persisted or logged.
         if (YearMonth.of(card.getExpireYear(), card.getExpireMonth())
