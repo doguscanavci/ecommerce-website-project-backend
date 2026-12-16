@@ -34,6 +34,11 @@ public class AuthService {
         Role role = roleRepository.findById(request.getRole_id())
                 .orElseThrow(() -> new ApiException("Geçersiz role_id", HttpStatus.BAD_REQUEST));
 
+        // Admin accounts cannot be self-registered; check before any user or store is built.
+        if (RoleService.isAdmin(role)) {
+            throw new ApiException("Bu rol ile kayıt olunamaz", HttpStatus.BAD_REQUEST);
+        }
+
         User user = User.builder()
                 .name(request.getName())
                 .email(request.getEmail())
