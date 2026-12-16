@@ -25,12 +25,14 @@ import org.springframework.http.HttpStatus;
 import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 
 import static com.bandage.ecommerce.support.TestFixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -68,8 +70,9 @@ class OrderServiceTest {
         when(creditCardRepository.findById(CARD_ID)).thenReturn(Optional.of(card));
     }
 
-    private void givenProduct(Product product) {
-        when(productRepository.findById(product.getId())).thenReturn(Optional.of(product));
+    /** The products returned by the locking load (SELECT ... FOR UPDATE), whatever ids are asked for. */
+    private void givenProduct(Product... products) {
+        when(productRepository.findAllByIdForUpdate(anyCollection())).thenReturn(List.of(products));
     }
 
     private void givenOrderSaveReturnsArgument() {
@@ -90,8 +93,7 @@ class OrderServiceTest {
     @Test
     void totalIsSumOfUnitPriceTimesCountPlusShipping() {
         givenValidCheckout();
-        givenProduct(product(100L, "10.00", 10));
-        givenProduct(product(101L, "5.50", 10));
+        givenProduct(product(100L, "10.00", 10), product(101L, "5.50", 10));
 
         OrderResponse response = orderService.createOrder(USER_ID,
                 orderRequest(ADDRESS_ID, CARD_ID, line(100L, 2), line(101L, 3)));
@@ -158,6 +160,37 @@ class OrderServiceTest {
                 .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
 
         verify(productRepository, never()).save(any());
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void unknownProductIdReturns404() {
+        givenOwnAddress();
+        givenCard(card(CARD_ID, user));
+        givenProduct(); // locking load finds nothing for id 999
+
+        assertThatThrownBy(() -> orderService.createOrder(USER_ID,
+                orderRequest(ADDRESS_ID, CARD_ID, line(999L, 1))))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("Ürün bulunamadı: 999")
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND));
+
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void sameProductOnTwoLinesIsCheckedAgainstTheCombinedCount() {
+        givenOwnAddress();
+        givenCard(card(CARD_ID, user));
+        givenProduct(product(100L, "20.00", 5));
+
+        // 3 + 3 = 6 > 5: the second line sees the stock left by the first one (2).
+        assertThatThrownBy(() -> orderService.createOrder(USER_ID,
+                orderRequest(ADDRESS_ID, CARD_ID, line(100L, 3), line(100L, 3))))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("mevcut: 2")
+                .satisfies(e -> assertThat(statusOf(e)).isEqualTo(HttpStatus.CONFLICT));
+
         verify(orderRepository, never()).save(any());
     }
 
