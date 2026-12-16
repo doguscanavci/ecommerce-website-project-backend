@@ -178,7 +178,7 @@ docker compose up --build
 | `frontend` | http://localhost:3000 (built from the frontend repository's `main` branch) |
 | `db` | PostgreSQL 17 on `localhost:5433` |
 
-The Compose project name is `bandage`, so the database volume is created as `bandage_pgdata`. The project name was changed at some point: a local database kept in a volume from an earlier project name is not migrated automatically, and the local database starts empty on the first run.
+The Compose project name is `bandage`, so the database volume is created as `bandage_pgdata`. A local database stored in a volume created under a different Compose project name is not migrated automatically, so the local database starts empty on the first run.
 
 ### Run locally without Docker for the backend
 
