@@ -1,11 +1,13 @@
 package com.bandage.ecommerce.service;
 
+import com.bandage.ecommerce.config.CacheConfig;
 import com.bandage.ecommerce.dto.response.ProductListResponse;
 import com.bandage.ecommerce.dto.response.ProductResponse;
 import com.bandage.ecommerce.entity.Product;
 import com.bandage.ecommerce.exception.ApiException;
 import com.bandage.ecommerce.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -35,6 +37,20 @@ public class ProductService {
     }
 
     /**
+     * Cache key for getProducts: the normalized category, sort, page number and page size
+     * (same offset rounding as getProducts), e.g. "call:sprice: ASC,id: ASC:p0:n25".
+     */
+    public static String cacheKey(Long categoryId, String sort, Integer limit, Integer offset) {
+        int pageSize = resolvePageSize(limit);
+        int pageOffset = (offset != null && offset >= 0) ? offset : 0;
+        int pageNumber = pageOffset / pageSize;
+        return "c" + (categoryId == null ? "all" : categoryId)
+                + ":s" + buildSort(sort)
+                + ":p" + pageNumber
+                + ":n" + pageSize;
+    }
+
+    /**
      * Matches ShopPage.jsx / productActions.js query params:
      *   category  -> filter by category id
      *   filter    -> free-text search on product name
@@ -46,7 +62,14 @@ public class ProductService {
      * we map entities to DTOs below — without it, accessing the lazy
      * `images` collection on Product throws LazyInitializationException
      * once open-in-view is disabled.
+     *
+     * Cached (60 s, see CacheConfig) only without a name filter, keyed by the normalized
+     * category / sort / page, so equivalent requests share one entry. Empty pages are not cached.
      */
+    @Cacheable(cacheNames = CacheConfig.PRODUCTS,
+            key = "T(com.bandage.ecommerce.service.ProductService).cacheKey(#categoryId, #sort, #limit, #offset)",
+            condition = "#filterText == null || #filterText.isBlank()",
+            unless = "#result.products.isEmpty()")
     @Transactional(readOnly = true)
     public ProductListResponse getProducts(Long categoryId, String filterText, String sort, Integer limit, Integer offset) {
         int pageSize = resolvePageSize(limit);
