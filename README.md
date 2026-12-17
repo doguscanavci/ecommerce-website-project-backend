@@ -20,9 +20,10 @@ The API runs on Render's free tier and may sleep when idle, so the first request
 - Saved addresses and saved cards per user (only the last 4 card digits are stored)
 - Categories and products with filtering, sorting and pagination
 - Order checkout: the total is calculated on the server, and stock is locked so concurrent orders cannot oversell
+- Redis caching for `GET /categories` and `GET /products`; if Redis is unavailable, requests are answered from the database
 - Database schema managed with Flyway migrations
 - Unit and integration tests (Testcontainers), run on every push and pull request by GitHub Actions
-- Docker image and a Docker Compose setup (database, backend, frontend)
+- Docker image and a Docker Compose setup (database, Redis, backend, frontend)
 
 ## Tech stack
 
@@ -33,9 +34,10 @@ The API runs on Render's free tier and may sleep when idle, so the first request
 | Security | Spring Security 6.3.3, JJWT 0.12.6 (HS256) |
 | Persistence | Spring Data JPA, Hibernate 6.5.3 |
 | Database | PostgreSQL (Docker Compose and tests use 17) |
+| Caching | Spring Cache, Spring Data Redis (Lettuce client), Redis 7 |
 | Migrations | Flyway 10.10.0 |
 | Build | Maven Wrapper (`mvnw`), Lombok |
-| Testing | JUnit 5, Mockito, AssertJ, Testcontainers 1.21.4 |
+| Testing | JUnit 5, Mockito, AssertJ, Testcontainers 1.21.4 (PostgreSQL and Redis) |
 | Containers | Docker, Docker Compose |
 | CI | GitHub Actions |
 
@@ -45,7 +47,8 @@ The code follows a layered structure: **controller → service → repository �
 
 ```
 src/main/java/com/bandage/ecommerce/
-├── config/          SecurityConfig (security chain, CORS), DataSeeder, ProductSeeder
+├── config/          SecurityConfig (security chain, CORS), CacheConfig, CacheErrorConfig,
+│                    LoggingCacheErrorHandler, DataSeeder, ProductSeeder
 ├── controller/      Address, Auth, Category, CreditCard, Order, Product, Role
 ├── service/         Address, Auth, Category, CreditCard, Order, Product, Role
 ├── repository/      Spring Data JPA repositories
@@ -67,6 +70,31 @@ src/main/resources/
 - DTO field names are **snake_case** (for example `role_id`, `card_last4`, `order_date`) to match the frontend's API contract.
 - Every error response has the same body: `{"message": "...", "status": 400}`. Unexpected errors return `500` with a generic message; internal details are not exposed.
 
+### Caching (Redis)
+
+Read-only catalog responses are cached in Redis with Spring Cache, in the service layer (`CategoryService`, `ProductService`):
+
+| Cache | Endpoint | TTL | What is cached |
+|---|---|---|---|
+| `categories` | `GET /categories` | 10 minutes | The whole category list, under one key |
+| `products` | `GET /products` | 60 seconds | One page of products, only for requests without `filter` (name search). Empty pages are not cached. |
+
+- **Normalized keys:** the `products` key is built from the category, the resolved sort (`Sort`), the page number (offset ÷ page size, rounded down) and the page size, so equivalent requests share one entry. For example, the default request is stored as `bandage:products::call:ssellCount: DESC,id: ASC:p0:n25`.
+- **Typed JSON:** values are stored as JSON of the response DTOs; no Java class names are written to Redis.
+- **Fail-safe:** if Redis fails or does not answer within 500 ms, the error is logged as a single warning line and the request is answered from the database.
+- **No eviction:** orders do not clear the cache. After an order, product lists can show stock and best-selling order up to 60 seconds old. `POST /order` always reads and locks stock in the database, so a stale list cannot cause overselling.
+- Set `SPRING_CACHE_TYPE=none` to turn caching off.
+
+Measured response times (server-side ms = curl `time_starttransfer` − `time_appconnect`):
+
+| Endpoint | Without cache: avg / min | With Redis: avg / min |
+|---|---|---|
+| `GET /categories` | 729 / 496 | 292 / 212 |
+| `GET /products?limit=25` | 872 / 795 | 311 / 221 |
+| `GET /verify` (not cached, control) | 333 / 205 | 340 / 206 |
+
+Conditions: measured from Istanbul on 17 December 2026, 10 requests per endpoint, against the live API on Render's free tier while it was awake. The cached endpoints were roughly 2.5–3 times faster, while the uncached control stayed the same. This is a small sample from a single day, not a benchmark.
+
 ## API reference
 
 Authenticated endpoints expect a JWT in the `Authorization` header, either as `Bearer <token>` or as the raw token. Missing or invalid tokens get `401`.
@@ -85,7 +113,7 @@ Authenticated endpoints expect a JWT in the `Authorization` header, either as `B
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| GET | `/products` | No | Query parameters: `category` (category id), `filter` (search in product name), `sort` (`price` or `rating`, with `:asc` or `:desc`; default is best-selling first), `limit` (default 25, at most 100; larger values are silently capped at 100), `offset`. Returns `{products, total}`. |
+| GET | `/products` | No | Query parameters: `category` (category id), `filter` (search in product name), `sort` (`price` or `rating`, with `:asc` or `:desc`; default is best-selling first), `limit` (default 25, at most 100; larger values are silently capped at 100), `offset`. Returns `{products, total}`. Products with equal sort values are ordered by id, so pages are stable; images are ordered by their `index`. Cached for 60 seconds when `filter` is not used (see [Caching](#caching-redis)). |
 | GET | `/products/{id}` | No | A single product. Unknown id returns `404`. |
 
 ### Addresses
@@ -163,6 +191,8 @@ openssl rand -base64 48
 | `APP_CORS_ALLOWED_ORIGINS` | Comma-separated list of allowed frontend origins (default: `http://localhost:5173,http://localhost:3000`) |
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Database connection when the app does not use the local default (`localhost:5433`). Docker Compose sets them for the `backend` service from the `POSTGRES_*` values; set them yourself on a hosting platform. |
 | `SPRING_JPA_SHOW_SQL` | Default `false`. Set to `true` to log SQL statements. |
+| `REDIS_URL` | Redis connection (default: `redis://localhost:6379`). Docker Compose sets it for the `backend` service; a hosted Redis with TLS uses the `rediss://` form. |
+| `SPRING_CACHE_TYPE` | Optional. Set to `none` to turn caching off. |
 
 The `.env` file is ignored by Git and by the Docker build. Never commit real values.
 
@@ -177,17 +207,20 @@ docker compose up --build
 | `backend` | http://localhost:8080 |
 | `frontend` | http://localhost:3000 (built from the frontend repository's `main` branch) |
 | `db` | PostgreSQL 17 on `localhost:5433` |
+| `redis` | Redis 7 (`redis:7-alpine`) on `localhost:6379`. Cache only: nothing is saved to disk and there is no volume, so it starts empty after a restart. |
 
 The Compose project name is `bandage`, so the database volume is created as `bandage_pgdata`. A local database stored in a volume created under a different Compose project name is not migrated automatically, so the local database starts empty on the first run.
 
 ### Run locally without Docker for the backend
 
-The default datasource is `jdbc:postgresql://localhost:5433/${POSTGRES_DB}`, which matches the Compose database. Start only the database, then the app:
+The default datasource is `jdbc:postgresql://localhost:5433/${POSTGRES_DB}`, which matches the Compose database, and the default Redis is `redis://localhost:6379`, which matches the Compose Redis. Start only the database and Redis, then the app:
 
 ```bash
-docker compose up -d db
+docker compose up -d db redis
 ./mvnw spring-boot:run
 ```
+
+Without Redis the app still works, because cache errors fall back to the database, but every cached request then waits for the Redis timeout. Set `SPRING_CACHE_TYPE=none` to skip Redis entirely.
 
 Locally, the values in `.env` are loaded automatically (`spring.config.import=optional:file:.env[.properties]`).
 
@@ -232,20 +265,24 @@ Seed data on startup:
 ./mvnw -B verify
 ```
 
-Docker must be running: the integration tests start a PostgreSQL 17 container with Testcontainers and never connect to the database in `.env`.
+Docker must be running: the integration tests start a PostgreSQL 17 container with Testcontainers and never connect to the database in `.env`. The test profile sets `spring.cache.type=none`, so tests do not need Redis; only the cache integration tests turn caching on, against a Redis 7 container or an unreachable port.
 
-The suite has 86 tests:
+The suite has 114 tests:
 
 | Test class | Tests | Type |
 |---|---|---|
 | `ApplicationStartupIntegrationTest` | 1 | Integration: applies all migrations and validates the schema |
 | `OrderConcurrencyIntegrationTest` | 2 | Integration: concurrent orders never oversell stock |
+| `CacheBehaviorIntegrationTest` | 5 | Integration (Redis container): repeated reads hit the database once; filtered and empty results are not cached; key format |
+| `CacheFailSafeIntegrationTest` | 2 | Integration (Redis unreachable): requests are still answered from the database |
 | `OrderServiceTest` | 16 | Unit (Mockito): pricing, shipping, stock, ownership, expiry |
 | `CreditCardServiceTest` | 15 | Unit (Mockito): last 4 digits, update rules, ownership |
 | `AddressServiceTest` | 2 | Unit (Mockito): ownership |
 | `AuthServiceTest` | 2 | Unit (Mockito): sign-up, admin role blocked |
 | `RoleServiceTest` | 1 | Unit (Mockito): admin role not listed |
-| `ProductServiceTest` | 7 | Unit: page size limit |
+| `ProductServiceTest` | 25 | Unit: page size limit, sort order (id as tie-breaker), cache key normalization |
+| `ProductResponseTest` | 1 | Unit: product images ordered by `index` |
+| `CacheSerializationTest` | 2 | Unit: cached DTOs round-trip as typed JSON without class names |
 | `RequestValidationTest` | 32 | Request DTO validation |
 | `JwtUtilTest` | 8 | Token creation and validation |
 
@@ -259,6 +296,8 @@ The `Dockerfile` builds the app in two stages: a JDK 17 image compiles the jar, 
 
 - **API:** runs on Render as a Docker service and is deployed automatically when changes are merged into `main`.
 - **Database:** Supabase PostgreSQL. The app connects through Supabase's transaction pooler, which does not keep server-side prepared statements between queries, so `application.properties` sets `spring.datasource.hikari.data-source-properties.prepareThreshold=0` to turn them off in the JDBC driver.
+- **Cache:** Render Key Value (free plan, Oregon), reached over Render's private network. The API service also runs in Oregon; its `REDIS_URL` points to the Key Value instance.
+- **Region note:** the database (Supabase) is in Frankfurt, so every database query crosses from Oregon to Frankfurt; cache hits avoid that round trip.
 - **Frontend:** published on Vercel.
 - **CORS:** the live frontend address must be listed in `APP_CORS_ALLOWED_ORIGINS`; otherwise the browser blocks its requests with a CORS error.
 
@@ -271,13 +310,16 @@ The `Dockerfile` builds the app in two stages: a JDK 17 image compiles the jar, 
 - Migration V3 is irreversible: the first 12 digits of previously stored card numbers were permanently deleted.
 - The shipping rule (29.99 below a 150 subtotal) also exists in the frontend. The backend's calculation is the one that counts; keep both in sync.
 - Card expiry years are limited to 2000–2100.
-- The live API may sleep when idle on Render's free tier (see [Live demo](#live-demo)).
+- The live API may sleep when idle on Render's free tier (see [Live demo](#live-demo)); the first request after that is a slow cold start.
+- The cache has no eviction: after an order, product lists can show stock and best-selling order up to 60 seconds old (the order itself always uses the database).
+- The free Render Key Value instance has 25 MB of memory and no persistence; after a restart the cache starts empty.
+- When Redis is down, each cache operation can wait up to the 500 ms timeout before falling back to the database. This delay has not been measured.
 
 ## Roadmap (planned)
 
 These items are planned and not implemented yet:
 
-- Redis caching for `GET /products` and `GET /categories`, with a TTL, cache invalidation, and before/after measurements
+- Cache eviction when products change (for example after an order)
 - Role-based authorization
 - A real payment provider
 - Splitting into microservices with messaging (RabbitMQ or Kafka)
