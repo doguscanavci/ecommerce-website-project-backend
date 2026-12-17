@@ -83,22 +83,26 @@ public class ProductService {
         return ProductResponse.from(product);
     }
 
-    private Sort buildSort(String sort) {
+    /**
+     * Sort from the "sort" query param: "price" or "rating", optionally ":asc" / ":desc" (ASC when omitted).
+     * Missing, blank or unknown fields fall back to sellCount DESC ("Popularity").
+     * id ASC is always the last criterion, so products with equal values keep a stable order across pages.
+     */
+    static Sort buildSort(String sort) {
+        Sort primary;
         if (sort == null || sort.isBlank()) {
-            return Sort.by(Sort.Direction.DESC, "sellCount"); // "Popularity" default
+            primary = Sort.by(Sort.Direction.DESC, "sellCount");
+        } else {
+            String[] parts = sort.split(":");
+            Sort.Direction direction = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1]))
+                    ? Sort.Direction.DESC : Sort.Direction.ASC;
+
+            primary = switch (parts[0]) {
+                case "price" -> Sort.by(direction, "price");
+                case "rating" -> Sort.by(direction, "rating");
+                default -> Sort.by(Sort.Direction.DESC, "sellCount");
+            };
         }
-
-        String[] parts = sort.split(":");
-        String field = parts[0];
-        Sort.Direction direction = (parts.length > 1 && "desc".equalsIgnoreCase(parts[1]))
-                ? Sort.Direction.DESC : Sort.Direction.ASC;
-
-        String mappedField = switch (field) {
-            case "price" -> "price";
-            case "rating" -> "rating";
-            default -> "sellCount";
-        };
-
-        return Sort.by(direction, mappedField);
+        return primary.and(Sort.by(Sort.Direction.ASC, "id"));
     }
 }
