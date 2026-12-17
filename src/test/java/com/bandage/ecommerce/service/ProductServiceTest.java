@@ -58,4 +58,63 @@ class ProductServiceTest {
         assertThat(ProductService.buildSort(sort))
                 .isEqualTo(Sort.by(new Sort.Order(direction, field), Sort.Order.asc("id")));
     }
+
+    // ---- cacheKey: equivalent requests share a key, different results get different keys ----
+
+    private static String key(Long categoryId, String sort, Integer limit, Integer offset) {
+        return ProductService.cacheKey(categoryId, sort, limit, offset);
+    }
+
+    @Test
+    void cacheKeyWithoutParamsIsAllCategoriesFirstPageOf25() {
+        assertThat(key(null, null, null, null))
+                .startsWith("call:s")
+                .endsWith(":p0:n25");
+    }
+
+    @Test
+    void cacheKeyUsesThePageNumberNotTheRawOffset() {
+        String firstPage = key(null, null, 25, 0);
+
+        assertThat(key(null, null, 25, 24)).isEqualTo(firstPage);
+        assertThat(key(null, null, 25, 25)).isNotEqualTo(firstPage);
+        assertThat(key(null, null, 25, -10)).isEqualTo(firstPage);
+        assertThat(key(null, null, 25, null)).isEqualTo(firstPage);
+    }
+
+    @Test
+    void cacheKeyUsesTheResolvedPageSize() {
+        String defaultSize = key(null, null, null, 0);
+
+        assertThat(defaultSize).endsWith(":n25");
+        assertThat(key(null, null, 0, 0)).isEqualTo(defaultSize);
+        assertThat(key(null, null, -5, 0)).isEqualTo(defaultSize);
+        assertThat(key(null, null, 1000, 0)).endsWith(":n100");
+    }
+
+    @Test
+    void cacheKeyIsTheSameForEquivalentSorts() {
+        String priceAsc = key(null, "price", null, null);
+
+        assertThat(key(null, "price:asc", null, null)).isEqualTo(priceAsc);
+        assertThat(key(null, "price:desc", null, null)).isNotEqualTo(priceAsc);
+
+        String defaultSort = key(null, null, null, null);
+        assertThat(key(null, "", null, null)).isEqualTo(defaultSort);
+        assertThat(key(null, "bilinmeyen:asc", null, null)).isEqualTo(defaultSort);
+    }
+
+    @Test
+    void cacheKeyFieldNameIsCaseSensitiveLikeBuildSort() {
+        // buildSort matches "price" / "rating" case-sensitively, so "PRICE:ASC" is an unknown field
+        // and gets the default sort (and key); the direction part alone is case-insensitive.
+        assertThat(key(null, "PRICE:ASC", null, null)).isEqualTo(key(null, null, null, null));
+        assertThat(key(null, "price:ASC", null, null)).isEqualTo(key(null, "price", null, null));
+    }
+
+    @Test
+    void cacheKeyDiffersPerCategory() {
+        assertThat(key(3L, null, null, null)).isNotEqualTo(key(null, null, null, null));
+        assertThat(key(3L, null, null, null)).isNotEqualTo(key(4L, null, null, null));
+    }
 }
