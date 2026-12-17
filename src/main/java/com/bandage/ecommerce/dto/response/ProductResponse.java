@@ -1,11 +1,13 @@
 package com.bandage.ecommerce.dto.response;
 
 import com.bandage.ecommerce.entity.Product;
+import com.bandage.ecommerce.entity.ProductImage;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -24,9 +26,16 @@ public class ProductResponse {
     private Long store_id;
     private List<ProductImageResponse> images;
 
+    /** Images in "index" order (images without an index last); the entity collection has no defined order. */
+    private static final Comparator<ProductImage> IMAGE_ORDER =
+            Comparator.comparing(ProductImage::getIndex, Comparator.nullsLast(Comparator.naturalOrder()));
+
     public static ProductResponse from(Product p) {
         List<ProductImageResponse> imgs = p.getImages() == null ? List.of() :
-                p.getImages().stream().map(ProductImageResponse::from).collect(Collectors.toList());
+                p.getImages().stream()
+                        .sorted(IMAGE_ORDER)
+                        .map(ProductImageResponse::from)
+                        .collect(Collectors.toList());
 
         return new ProductResponse(
                 p.getId(),
